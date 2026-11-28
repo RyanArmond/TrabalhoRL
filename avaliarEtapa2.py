@@ -1,9 +1,12 @@
+import os
 import sys
 sys.modules["tensorflow"] = None
 
 import numpy as np
 import pandas as pd
 import matplotlib.pyplot as plt
+import random
+import torch
 
 from stable_baselines3.common.monitor import Monitor
 from sb3_contrib import MaskablePPO
@@ -28,8 +31,12 @@ experimentos = [
 # Avaliar Agente Aleatório por 100 episódios
 env_aleatorio = Monitor(KuaiEnv(obs_mode="original"))
 recompensas_aleatorio, turnos_aleatorio = [], []
+
+random.seed(7)
+env_aleatorio.action_space.seed(7)  # fixa o sorteio de vídeos do sample()
+
 for ep in range(100):
-    obs, _ = env_aleatorio.reset(seed=ep)
+    obs, _ = env_aleatorio.reset()
     done = False
     while not done:
         acao = env_aleatorio.action_space.sample()
@@ -49,11 +56,11 @@ print(
 
 # Guardar métricas para o gráfico de barras da avaliação
 resultados_avaliacao = {
-    "rotulos": ["Aleatório"],
-    "recompensas_estoc": [np.mean(recompensas_aleatorio)],
-    "turnos_estoc": [np.mean(turnos_aleatorio)],
-    "recompensas_det": [np.mean(recompensas_aleatorio)],
-    "turnos_det": [np.mean(turnos_aleatorio)],
+    "rotulos": [],
+    "recompensas_estoc": [],
+    "turnos_estoc": [],
+    "recompensas_det": [],
+    "turnos_det": [],
 }
 
 # Avaliar cada um dos 4 modelos MaskablePPO
@@ -61,9 +68,14 @@ for modo, rotulo, caminho_modelo, _, _ in experimentos:
     env_mask = ActionMasker(Monitor(KuaiEnv(obs_mode=modo)), mask_fn)
     modelo = MaskablePPO.load(caminho_modelo, env=env_mask)
 
+    random.seed(7)
+    torch.manual_seed(7)    
     recompensas_estoc, turnos_estoc = evaluate_maskable_policy(
         modelo, env_mask, n_eval_episodes=100, deterministic=False, return_episode_rewards=True
     )
+
+    random.seed(7)
+    torch.manual_seed(7)
     recompensas_det, turnos_det = evaluate_maskable_policy(
         modelo, env_mask, n_eval_episodes=100, deterministic=True, return_episode_rewards=True
     )
@@ -104,6 +116,8 @@ axes[1].set_ylabel("Turnos por Episódio (Média Móvel)")
 axes[1].legend()
 axes[1].grid(True, alpha=0.3)
 
+os.makedirs("graficos/etapa2", exist_ok=True)
+
 plt.tight_layout()
 plt.savefig("graficos/etapa2/grafico_treino_etapa2.png", dpi=150)
 
@@ -121,6 +135,13 @@ axes2[0].set_xticklabels(resultados_avaliacao["rotulos"], rotation=15, ha="right
 axes2[0].set_ylabel("Recompensa Média")
 axes2[0].bar_label(b1, fmt="%.1f", padding=2, fontsize=8.5)
 axes2[0].bar_label(b2, fmt="%.1f", padding=2, fontsize=8.5)
+axes2[0].axhline(
+    np.mean(recompensas_aleatorio),
+    color="red",
+    linestyle="--",
+    linewidth=1.5,
+    label=f"Aleatório ({np.mean(recompensas_aleatorio):.1f})",
+)
 axes2[0].legend()
 axes2[0].grid(axis="y", alpha=0.3)
 
@@ -132,6 +153,13 @@ axes2[1].set_xticklabels(resultados_avaliacao["rotulos"], rotation=15, ha="right
 axes2[1].set_ylabel("Turnos Médios")
 axes2[1].bar_label(b3, fmt="%.1f", padding=2, fontsize=8.5)
 axes2[1].bar_label(b4, fmt="%.1f", padding=2, fontsize=8.5)
+axes2[1].axhline(
+    np.mean(turnos_aleatorio),
+    color="red",
+    linestyle="--",
+    linewidth=1.5,
+    label=f"Aleatório ({np.mean(turnos_aleatorio):.1f})",
+)
 axes2[1].legend()
 axes2[1].grid(axis="y", alpha=0.3)
 

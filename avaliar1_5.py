@@ -1,9 +1,12 @@
+import os
 import sys
 sys.modules["tensorflow"] = None
 
 import numpy as np
 import pandas as pd
 import matplotlib.pyplot as plt
+import random
+import torch
 
 from stable_baselines3 import PPO
 from stable_baselines3.common.evaluation import evaluate_policy
@@ -27,8 +30,12 @@ modelo_mppo = MaskablePPO.load("modelos/maskable_ppo", env=env_mask)
 
 # Avaliar Agente Aleatório
 recompensas_aleatorio, turnos_aleatorio = [], []
+
+random.seed(7)
+env_padrao.action_space.seed(7)  # fixa o sorteio de vídeos do sample()
+
 for ep in range(100):
-    obs, _ = env_padrao.reset(seed=ep)
+    obs, _ = env_padrao.reset()
     done = False
     while not done:
         acao = env_padrao.action_space.sample()
@@ -38,10 +45,16 @@ for ep in range(100):
     turnos_aleatorio.append(env_padrao.unwrapped.total_turn)
 
 # Avaliar PPO (apenas estocástico) e MaskablePPO (determinístico e estocástico)
+random.seed(7)
+torch.manual_seed(7)
 recompensas_ppo, turnos_ppo = evaluate_policy(modelo_ppo, env_padrao, n_eval_episodes=100, deterministic=False, return_episode_rewards=True)
 
+random.seed(7)
+torch.manual_seed(7)
 recompensas_mppo_estoc, turnos_mppo_estoc = evaluate_maskable_policy(modelo_mppo, env_mask, n_eval_episodes=100, deterministic=False, return_episode_rewards=True)
 
+random.seed(7)
+torch.manual_seed(7)
 recompensas_mppo_det, turnos_mppo_det = evaluate_maskable_policy(modelo_mppo, env_mask, n_eval_episodes=100, deterministic=True, return_episode_rewards=True)
 
 # Verificando se o Maskable PPO repete vídeo em um ep
@@ -89,7 +102,9 @@ axes[1].set_ylabel("Turnos por Episódio (Média Móvel)")
 axes[1].legend()
 axes[1].grid(True, alpha=0.3)
 
+os.makedirs("graficos/etapa1", exist_ok=True)
+
 plt.tight_layout()
 plt.savefig("graficos/etapa1/grafico_treino_1_5.png", dpi=150)
-print("\nGráfico salvo em 'graficos/etapa1/grafico_etapa_1_5.png'!")
+print("\nGráfico salvo em 'graficos/etapa1/grafico_treino_1_5.png'!")
 

@@ -52,7 +52,7 @@ class KuaiEnv(BaseEnv):
         # self.list_feat[action]
         if t == 0:
             return False
-        window_actions = self.sequence_action[t - self.num_leave_compute:t]
+        window_actions = self.sequence_action[max(0, t - self.num_leave_compute):t]
         hist_categories_each = list(map(lambda x: self.list_feat_small[x], window_actions))
 
         # hist_set = set.union(*list(map(lambda x: self.list_feat[x], self.sequence_action[t - self.num_leave_compute:t-1])))
@@ -90,5 +90,10 @@ class KuaiEnv(BaseEnv):
             for c in self.list_feat_small[i]:
                 self.caracteristicas_video[i,c] = 1.0
             
-            # Coloca a duração normalizada na última posição
+            # Coloca a duração na última posição
             self.caracteristicas_video[i, num_categorias] = float(duracao_video.loc[orig_item_id])
+
+        # Normaliza a coluna de duração (índice 31) para [0.0, 1.0]
+        self.caracteristicas_video[:, [num_categorias]] = MinMaxScaler().fit_transform(
+            self.caracteristicas_video[:, [num_categorias]]
+        ).astype(np.float32)
