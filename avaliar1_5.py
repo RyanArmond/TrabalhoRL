@@ -46,14 +46,17 @@ for ep in range(100):
 
 # Avaliar PPO (apenas estocástico) e MaskablePPO (determinístico e estocástico)
 random.seed(7)
+np.random.seed(7)
 torch.manual_seed(7)
 recompensas_ppo, turnos_ppo = evaluate_policy(modelo_ppo, env_padrao, n_eval_episodes=100, deterministic=False, return_episode_rewards=True)
 
 random.seed(7)
+np.random.seed(7)
 torch.manual_seed(7)
 recompensas_mppo_estoc, turnos_mppo_estoc = evaluate_maskable_policy(modelo_mppo, env_mask, n_eval_episodes=100, deterministic=False, return_episode_rewards=True)
 
 random.seed(7)
+np.random.seed(7)
 torch.manual_seed(7)
 recompensas_mppo_det, turnos_mppo_det = evaluate_maskable_policy(modelo_mppo, env_mask, n_eval_episodes=100, deterministic=True, return_episode_rewards=True)
 
@@ -91,6 +94,14 @@ axes[0].plot(df_mppo["timesteps"], df_mppo["r"].rolling(janela, min_periods=1).m
 axes[0].set_title("Curva de Aprendizado — Recompensa Acumulada")
 axes[0].set_xlabel("Timesteps")
 axes[0].set_ylabel("Recompensa Média (Média Móvel)")
+axes[0].axhline(
+    np.mean(recompensas_aleatorio),
+    color="red",
+    linestyle="--",
+    linewidth=1.5,
+    label=f"Aleatório ({np.mean(recompensas_aleatorio):.1f})",
+)
+
 axes[0].legend()
 axes[0].grid(True, alpha=0.3)
 
@@ -99,6 +110,14 @@ axes[1].plot(df_mppo["timesteps"], df_mppo["l"].rolling(janela, min_periods=1).m
 axes[1].set_title("Curva de Aprendizado — Duração da Sessão (Turnos)")
 axes[1].set_xlabel("Timesteps")
 axes[1].set_ylabel("Turnos por Episódio (Média Móvel)")
+axes[1].axhline(
+    np.mean(turnos_aleatorio),
+    color="red",
+    linestyle="--",
+    linewidth=1.5,
+    label=f"Aleatório ({np.mean(turnos_aleatorio):.1f})",
+)
+
 axes[1].legend()
 axes[1].grid(True, alpha=0.3)
 
@@ -108,3 +127,42 @@ plt.tight_layout()
 plt.savefig("graficos/etapa1/grafico_treino_1_5.png", dpi=150)
 print("\nGráfico salvo em 'graficos/etapa1/grafico_treino_1_5.png'!")
 
+# Gráfico 2: Comparação dos 100 Episódios de Avaliação (PPO vs MaskablePPO vs Aleatório)
+agentes = ["PPO\n(estocástico)", "MaskablePPO\n(estocástico)", "MaskablePPO\n(determinístico)"]
+medias_recompensas = [np.mean(recompensas_ppo), np.mean(recompensas_mppo_estoc), np.mean(recompensas_mppo_det)]
+medias_turnos = [np.mean(turnos_ppo), np.mean(turnos_mppo_estoc), np.mean(turnos_mppo_det)]
+cores = ["tab:orange", "tab:blue", "tab:green"]
+
+fig2, axes2 = plt.subplots(1, 2, figsize=(13, 5))
+
+b1 = axes2[0].bar(agentes, medias_recompensas, color=cores, width=0.5)
+axes2[0].axhline(
+    np.mean(recompensas_aleatorio),
+    color="red",
+    linestyle="--",
+    linewidth=1.5,
+    label=f"Aleatório ({np.mean(recompensas_aleatorio):.1f})",
+)
+axes2[0].set_title("Avaliação (100 Episódios) — Recompensa Acumulada Média")
+axes2[0].set_ylabel("Recompensa Média")
+axes2[0].bar_label(b1, fmt="%.1f", padding=3, fontsize=9)
+axes2[0].legend()
+axes2[0].grid(axis="y", alpha=0.3)
+
+b2 = axes2[1].bar(agentes, medias_turnos, color=cores, width=0.5)
+axes2[1].axhline(
+    np.mean(turnos_aleatorio),
+    color="red",
+    linestyle="--",
+    linewidth=1.5,
+    label=f"Aleatório ({np.mean(turnos_aleatorio):.1f})",
+)
+axes2[1].set_title("Avaliação (100 Episódios) — Duração Média da Sessão")
+axes2[1].set_ylabel("Turnos Médios")
+axes2[1].bar_label(b2, fmt="%.1f", padding=3, fontsize=9)
+axes2[1].legend()
+axes2[1].grid(axis="y", alpha=0.3)
+
+plt.tight_layout()
+plt.savefig("graficos/etapa1/grafico_avaliacao_1_5.png", dpi=150)
+print("Gráfico salvo em 'graficos/etapa1/grafico_avaliacao_1_5.png'!")

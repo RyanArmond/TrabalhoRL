@@ -69,12 +69,14 @@ for modo, rotulo, caminho_modelo, _, _ in experimentos:
     modelo = MaskablePPO.load(caminho_modelo, env=env_mask)
 
     random.seed(7)
+    np.random.seed(7)
     torch.manual_seed(7)    
     recompensas_estoc, turnos_estoc = evaluate_maskable_policy(
         modelo, env_mask, n_eval_episodes=100, deterministic=False, return_episode_rewards=True
     )
 
     random.seed(7)
+    np.random.seed(7)
     torch.manual_seed(7)
     recompensas_det, turnos_det = evaluate_maskable_policy(
         modelo, env_mask, n_eval_episodes=100, deterministic=True, return_episode_rewards=True

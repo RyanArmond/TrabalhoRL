@@ -19,7 +19,7 @@ class KuaiEnv(BaseEnv):
     metadata = {'render.modes': ['human']}
 
     def __init__(self, mat=None, lbe_user=None, lbe_item=None, list_feat=None, df_dist_small=None,
-                 num_leave_compute=5, leave_threshold=1, max_turn=100, random_init=False, obs_mode="original"):
+                 num_leave_compute=5, leave_threshold=1, max_turn=100, random_init=False, obs_mode="original", escala=1.0):
         if mat is not None:
             self.mat = mat
             self.lbe_user = lbe_user
@@ -31,6 +31,7 @@ class KuaiEnv(BaseEnv):
 
         self.list_feat_small = list(map(lambda x: self.list_feat[x], self.lbe_item.classes_))
         self._construir_matrizes_caracteristicas()
+        self._reduzir_escala(escala)
         # smallmat shape: (1411, 3327)
         super(KuaiEnv, self).__init__(num_leave_compute, leave_threshold, max_turn, random_init, obs_mode=obs_mode)
 
@@ -97,3 +98,39 @@ class KuaiEnv(BaseEnv):
         self.caracteristicas_video[:, [num_categorias]] = MinMaxScaler().fit_transform(
             self.caracteristicas_video[:, [num_categorias]]
         ).astype(np.float32)
+
+    
+    def _reduzir_escala(self, escala):
+        mapa_escalas = {
+            "original": 1.0,
+            "1": 1.0,
+            "1/2": 0.5,
+            "1/5": 0.2,
+            "1/10": 0.1,
+        }
+
+        if isinstance(escala, str):
+            if escala not in mapa_escalas:
+                raise ValueError(f"Escala inválida: '{escala}'. Use 'original', '1/2', '1/5' ou '1/10'.")
+            fator = mapa_escalas[escala]
+        else:
+            fator = float(escala)
+
+        if not (0.0 < fator <= 1.0):
+            raise ValueError(f"Escala inválida: {escala}. Use um valor entre (0, 1].")
+        if fator == 1.0:
+            return
+
+        total_usuarios, total_videos = self.mat.shape
+        n_usuarios = max(1, int(total_usuarios * fator))
+        n_videos = max(1, int(total_videos * fator))
+
+        # Gerador isolado com seed fixa 7
+        rng = np.random.default_rng(7)
+        idx_usuarios = np.sort(rng.choice(total_usuarios, size=n_usuarios, replace=False))
+        idx_videos = np.sort(rng.choice(total_videos, size=n_videos, replace=False))
+
+        self.mat = self.mat[np.ix_(idx_usuarios, idx_videos)]
+        self.list_feat_small = [self.list_feat_small[i] for i in idx_videos]
+        self.caracteristicas_usuario = self.caracteristicas_usuario[idx_usuarios]
+        self.caracteristicas_video = self.caracteristicas_video[idx_videos]
