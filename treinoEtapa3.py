@@ -20,41 +20,51 @@ def mask_fn(env):
 
 
 # Tuplas para salvar o arquivo sem '/'
-
 escalas = [
     ("1/2", "1_2"),
     ("1/5", "1_5"),
     ("1/10", "1_10"),
 ]
 
+SEEDS = [7, 8, 9, 10, 11]
+
+inicio_absoluto = time.time()
+
 for escala, tag in escalas:
-    caminho_modelo = f"modelos/mppo_media_5_{tag}"
-    caminho_log = f"logs/mppo_media_5_{tag}"
+    os.makedirs(f"logs/Etapa3/{tag}", exist_ok=True)
+    os.makedirs(f"modelos/Etapa3/{tag}", exist_ok=True)
+    for seed in SEEDS:
+        caminho_modelo = f"modelos/Etapa3/{tag}/mppo_media_5_{tag}_seed{seed}"
+        caminho_log = f"logs/Etapa3/{tag}/mppo_media_5_{tag}_seed{seed}"
 
-    # Reinicia as seeds antes de cada treino para ter condições iguais
-    random.seed(7)
-    np.random.seed(7)
-    torch.manual_seed(7)
+        if os.path.exists(f"{caminho_modelo}.zip"):
+            print(f"[Pulando] {caminho_modelo}.zip já existe.")
+            continue
 
-    print(f"\n=== Treinando MaskablePPO | obs_mode='media_5' | escala='{escala}' ===")
-    inicio = time.time()
+        # Reinicia as seeds antes de cada treino para ter condições iguais
+        random.seed(seed)
+        np.random.seed(seed)
+        torch.manual_seed(seed)
 
-    env = KuaiEnv(obs_mode="media_5", escala=escala)
-    print(f"Ambiente: {env.mat.shape[0]} usuarios x {env.mat.shape[1]} videos | Obs: {env.observation_space.shape}")
+        print(f"\n=== Treinando MaskablePPO | obs_mode='media_5' | escala='{escala}' | seed={seed} ===")
+        inicio = time.time()
 
-    env = Monitor(env, filename=caminho_log)
-    env = ActionMasker(env, mask_fn)
+        env = KuaiEnv(obs_mode="media_5", escala=escala)
+        print(f"Ambiente: {env.mat.shape[0]} usuarios x {env.mat.shape[1]} videos | Obs: {env.observation_space.shape}")
 
-    modelo = MaskablePPO(
-        policy="MlpPolicy",
-        env=env,
-        seed=7,
-    )
+        env = Monitor(env, filename=caminho_log)
+        env = ActionMasker(env, mask_fn)
 
-    modelo.learn(total_timesteps=500000)
-    modelo.save(caminho_modelo)
+        modelo = MaskablePPO(
+            policy="MlpPolicy",
+            env=env,
+            seed=seed,
+        )
 
-    duracao = time.time() - inicio
-    print(f"Concluído em {duracao:.1f}s -> salvo em {caminho_modelo}.zip")
+        modelo.learn(total_timesteps=500000)
+        modelo.save(caminho_modelo)
 
-print("\nTodos os 3 modelos da Etapa 3 foram treinados e salvos")
+        print(f"Concluído em {time.time() - inicio:.1f}s -> {caminho_modelo}.zip")
+
+print("\nTreinamento Multi-Seed da Etapa 3 concluído!")
+print(f"Tempo Total: {time.time() - inicio_absoluto:.1f}s")

@@ -13,54 +13,55 @@ from stable_baselines3.common.monitor import Monitor
 
 os.makedirs("logs", exist_ok=True)
 os.makedirs("modelos", exist_ok=True)
+os.makedirs("logs/Etapa1/DQN", exist_ok=True)
+os.makedirs("logs/Etapa1/PPO", exist_ok=True)
+os.makedirs("modelos/Etapa1/DQN", exist_ok=True)
+os.makedirs("modelos/Etapa1/PPO", exist_ok=True)
+
+SEEDS = [7, 8, 9, 10, 11]
+
+inicio_absoluto = time.time()
+
+for seed in SEEDS:
+
+    # Treinamento DQN
+    
+    caminho_dqn = f"modelos/Etapa1/DQN/dqn_seed{seed}"
+
+    if os.path.exists(f"{caminho_dqn}.zip"):
+        print(f"[Pulando] {caminho_dqn}.zip já existe.")
+    else:
+        random.seed(seed)
+        np.random.seed(seed)
+        torch.manual_seed(seed)
+
+        print(f"\n=== Treinando DQN | seed={seed} ===")
+        inicio = time.time()
+        env_dqn = Monitor(KuaiEnv(), filename=f"logs/Etapa1/DQN/dqn_seed{seed}")
+        modelo_dqn = DQN(policy="MlpPolicy", env=env_dqn, seed=seed)
+        modelo_dqn.learn(total_timesteps=500000)
+        modelo_dqn.save(caminho_dqn)
+
+        print(f"DQN seed={seed} concluído em {time.time() - inicio:.1f}s")
 
 
-# Treinamento DQN
+    # Treinamento PPO
 
-random.seed(7)
-np.random.seed(7)
-torch.manual_seed(7)
+    caminho_ppo = f"modelos/Etapa1/PPO/ppo_seed{seed}"
+    if os.path.exists(f"{caminho_ppo}.zip"):
+        print(f"[Pulando] {caminho_ppo}.zip já existe.")
+    else:
+        random.seed(seed)
+        np.random.seed(seed)
+        torch.manual_seed(seed)
 
-env_dqn = Monitor(KuaiEnv(), filename="logs/dqn")
-
-modelo_dqn = DQN(
-    policy="MlpPolicy",
-    env=env_dqn,
-    seed=7,
-)
-
-print("Treinando DQN...")
-inicio = time.time()
-
-modelo_dqn.learn(total_timesteps=500000)
-modelo_dqn.save("modelos/dqn")
-
-duracao = time.time() - inicio
-
-print(f"Concluído em {duracao:.1f}s")
-
-
-# Treinamento PPO
-
-random.seed(7)
-np.random.seed(7)
-torch.manual_seed(7)
-
-env_ppo = Monitor(KuaiEnv(), filename="logs/ppo")
-
-modelo_ppo = PPO(
-    policy="MlpPolicy",
-    env=env_ppo,
-    seed=7,
-)
-
-print("Treinando PPO...")
-inicio = time.time()
-
-modelo_ppo.learn(total_timesteps=500000)
-modelo_ppo.save("modelos/ppo")
-
-duracao = time.time() - inicio
-
-print(f"Concluído em {duracao:.1f}s")
-print("Treinamento concluído e modelos salvos")
+        print(f"\n=== Treinando PPO | seed={seed} ===")
+        inicio = time.time()
+        env_ppo = Monitor(KuaiEnv(), filename=f"logs/Etapa1/PPO/ppo_seed{seed}")
+        modelo_ppo = PPO(policy="MlpPolicy", env=env_ppo, seed=seed)
+        modelo_ppo.learn(total_timesteps=500000)
+        modelo_ppo.save(caminho_ppo)
+        print(f"PPO seed={seed} concluído em {time.time() - inicio:.1f}s")
+    
+print("\nTreinamento Multi-Seed da Etapa 1 concluído!")
+print(f"Tempo Total: {time.time() - inicio_absoluto:.1f}s")

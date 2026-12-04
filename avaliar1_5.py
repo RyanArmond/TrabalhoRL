@@ -2,167 +2,115 @@ import os
 import sys
 sys.modules["tensorflow"] = None
 
-import numpy as np
-import pandas as pd
 import matplotlib.pyplot as plt
-import random
-import torch
-
 from stable_baselines3 import PPO
-from stable_baselines3.common.evaluation import evaluate_policy
 from stable_baselines3.common.monitor import Monitor
 from sb3_contrib import MaskablePPO
 from sb3_contrib.common.wrappers import ActionMasker
-from sb3_contrib.common.maskable.evaluation import evaluate_policy as evaluate_maskable_policy
 
 from src.core.envs.KuaiRec.KuaiEnv import KuaiEnv
+from utils_avaliacao import (
+    carregar_curva_media_multiseed,
+    plotar_curva_com_faixa,
+    avaliar_aleatorio_multiseed,
+    avaliar_modelo_multiseed,
+)
+
 
 def mask_fn(env):
     return env.unwrapped.action_masks()
 
-# Ambiente
+
 env_padrao = Monitor(KuaiEnv())
 env_mask = ActionMasker(Monitor(KuaiEnv()), mask_fn)
 
-# Carregar modelos
-modelo_ppo = PPO.load("modelos/ppo", env=env_padrao)
-modelo_mppo = MaskablePPO.load("modelos/maskable_ppo", env=env_mask)
-
-# Avaliar Agente Aleatório
-recompensas_aleatorio, turnos_aleatorio = [], []
-
-random.seed(7)
-env_padrao.action_space.seed(7)  # fixa o sorteio de vídeos do sample()
-
-for ep in range(100):
-    obs, _ = env_padrao.reset()
-    done = False
-    while not done:
-        acao = env_padrao.action_space.sample()
-        obs, reward, terminated, truncated, info = env_padrao.step(acao)
-        done = terminated or truncated
-    recompensas_aleatorio.append(info["cum_reward"])
-    turnos_aleatorio.append(env_padrao.unwrapped.total_turn)
-
-# Avaliar PPO (apenas estocástico) e MaskablePPO (determinístico e estocástico)
-random.seed(7)
-np.random.seed(7)
-torch.manual_seed(7)
-recompensas_ppo, turnos_ppo = evaluate_policy(modelo_ppo, env_padrao, n_eval_episodes=100, deterministic=False, return_episode_rewards=True)
-
-random.seed(7)
-np.random.seed(7)
-torch.manual_seed(7)
-recompensas_mppo_estoc, turnos_mppo_estoc = evaluate_maskable_policy(modelo_mppo, env_mask, n_eval_episodes=100, deterministic=False, return_episode_rewards=True)
-
-random.seed(7)
-np.random.seed(7)
-torch.manual_seed(7)
-recompensas_mppo_det, turnos_mppo_det = evaluate_maskable_policy(modelo_mppo, env_mask, n_eval_episodes=100, deterministic=True, return_episode_rewards=True)
-
-# Verificando se o Maskable PPO repete vídeo em um ep
-obs, _ = env_mask.reset(seed=7)
-done = False
-
-while not done:
-    mascara = env_mask.unwrapped.action_masks()
-    acao, _ = modelo_mppo.predict(obs, action_masks=mascara, deterministic=True)
-    obs, _, terminated, truncated, _ = env_mask.step(acao)
-    done = terminated or truncated
-
-videos_vistos = env_mask.unwrapped.sequence_action
-repetidos = len(videos_vistos) - len(set(videos_vistos))
-print(f"\n[Verificação de Máscara] Turnos no episódio teste: {len(videos_vistos)} | Vídeos repetidos: {repetidos}")
-
-print("\n=== RESULTADOS DA AVALIAÇÃO (100 Episódios) ===")
-print(f"Aleatório             -> Recompensa: {np.mean(recompensas_aleatorio):.2f} ± {np.std(recompensas_aleatorio):.2f} | Turnos: {np.mean(turnos_aleatorio):.1f}")
-print(f"PPO (estocástico)     -> Recompensa: {np.mean(recompensas_ppo):.2f} ± {np.std(recompensas_ppo):.2f} | Turnos: {np.mean(turnos_ppo):.1f}")
-print(f"MaskablePPO (estoc.)  -> Recompensa: {np.mean(recompensas_mppo_estoc):.2f} ± {np.std(recompensas_mppo_estoc):.2f} | Turnos: {np.mean(turnos_mppo_estoc):.1f}")
-print(f"MaskablePPO (determ.) -> Recompensa: {np.mean(recompensas_mppo_det):.2f} ± {np.std(recompensas_mppo_det):.2f} | Turnos: {np.mean(turnos_mppo_det):.1f}")
-
-# Gráfico comparativo das curvas de treino (PPO vs MaskablePPO)
-df_ppo = pd.read_csv("logs/ppo.monitor.csv", skiprows=1)
-df_mppo = pd.read_csv("logs/maskable_ppo.monitor.csv", skiprows=1)
-df_ppo["timesteps"] = df_ppo["l"].cumsum()
-df_mppo["timesteps"] = df_mppo["l"].cumsum()
-
-janela = 50
-fig, axes = plt.subplots(1, 2, figsize=(14, 5))
-
-axes[0].plot(df_ppo["timesteps"], df_ppo["r"].rolling(janela, min_periods=1).mean(), label="PPO (sem máscara)", color="tab:orange")
-axes[0].plot(df_mppo["timesteps"], df_mppo["r"].rolling(janela, min_periods=1).mean(), label="MaskablePPO (com máscara)", color="tab:green")
-axes[0].set_title("Curva de Aprendizado — Recompensa Acumulada")
-axes[0].set_xlabel("Timesteps")
-axes[0].set_ylabel("Recompensa Média (Média Móvel)")
-axes[0].axhline(
-    np.mean(recompensas_aleatorio),
-    color="red",
-    linestyle="--",
-    linewidth=1.5,
-    label=f"Aleatório ({np.mean(recompensas_aleatorio):.1f})",
+# 1. Avaliações Multi-Seed
+recompensas_aleatorio, recompensas_aleatorio_std, turnos_aleatorio, turnos_aleatorio_std = avaliar_aleatorio_multiseed(
+    env_padrao
+)
+recompensas_ppo, recompensas_ppo_std, turnos_ppo, turnos_ppo_std, n_ppo = avaliar_modelo_multiseed(
+    PPO, "modelos/Etapa1/PPO/ppo_seed{seed}", env_padrao, deterministico=False, is_maskable=False
+)
+recompensas_mppo_estoc, recompensas_mppo_estoc_std, turnos_mppo_estoc, turnos_mppo_estoc_std, n_mppo = avaliar_modelo_multiseed(
+    MaskablePPO, "modelos/Etapa1_5/maskable_ppo_seed{seed}", env_mask, deterministico=False, is_maskable=True
+)
+recompensas_mppo_det, recompensas_mppo_det_std, turnos_mppo_det, turnos_mppo_det_std, _ = avaliar_modelo_multiseed(
+    MaskablePPO, "modelos/Etapa1_5/maskable_ppo_seed{seed}", env_mask, deterministico=True, is_maskable=True
 )
 
-axes[0].legend()
-axes[0].grid(True, alpha=0.3)
-
-axes[1].plot(df_ppo["timesteps"], df_ppo["l"].rolling(janela, min_periods=1).mean(), label="PPO (sem máscara)", color="tab:orange")
-axes[1].plot(df_mppo["timesteps"], df_mppo["l"].rolling(janela, min_periods=1).mean(), label="MaskablePPO (com máscara)", color="tab:green")
-axes[1].set_title("Curva de Aprendizado — Duração da Sessão (Turnos)")
-axes[1].set_xlabel("Timesteps")
-axes[1].set_ylabel("Turnos por Episódio (Média Móvel)")
-axes[1].axhline(
-    np.mean(turnos_aleatorio),
-    color="red",
-    linestyle="--",
-    linewidth=1.5,
-    label=f"Aleatório ({np.mean(turnos_aleatorio):.1f})",
-)
-
-axes[1].legend()
-axes[1].grid(True, alpha=0.3)
+print("\n=== RESULTADOS MULTI-SEED — ETAPA 1.5 ===")
+print(f"Aleatório (5 seeds)                 -> Recompensa: {recompensas_aleatorio:.2f} ± {recompensas_aleatorio_std:.2f} | Turnos: {turnos_aleatorio:.1f} ± {turnos_aleatorio_std:.1f}")
+print(f"PPO estoc. ({n_ppo} modelos x 5 eval)      -> Recompensa: {recompensas_ppo:.2f} ± {recompensas_ppo_std:.2f} | Turnos: {turnos_ppo:.1f} ± {turnos_ppo_std:.1f}")
+print(f"MaskablePPO estoc. ({n_mppo} mod. x 5 eval) -> Recompensa: {recompensas_mppo_estoc:.2f} ± {recompensas_mppo_estoc_std:.2f} | Turnos: {turnos_mppo_estoc:.1f} ± {turnos_mppo_estoc_std:.1f}")
+print(f"MaskablePPO determ. ({n_mppo} mod. x 5 eval)-> Recompensa: {recompensas_mppo_det:.2f} ± {recompensas_mppo_det_std:.2f} | Turnos: {turnos_mppo_det:.1f} ± {turnos_mppo_det_std:.1f}")
 
 os.makedirs("graficos/etapa1", exist_ok=True)
 
+# 2. Gráfico 1: Curvas de Treino (PPO vs MaskablePPO)
+x_ppo, recompensas_media_ppo, recompensas_std_ppo, turnos_media_ppo, turnos_std_ppo, _ = carregar_curva_media_multiseed(
+    "logs/Etapa1/PPO/ppo_seed{seed}.monitor.csv"
+)
+x_mppo, recompensas_media_mppo, recompensas_std_mppo, turnos_media_mppo, turnos_std_mppo, _ = carregar_curva_media_multiseed(
+    "logs/Etapa1_5/maskable_ppo_seed{seed}.monitor.csv"
+)
+
+fig, axes = plt.subplots(1, 2, figsize=(14, 5))
+plotar_curva_com_faixa(axes[0], x_ppo, recompensas_media_ppo, recompensas_std_ppo, label="PPO (sem máscara)", cor="tab:orange")
+plotar_curva_com_faixa(axes[0], x_mppo, recompensas_media_mppo, recompensas_std_mppo, label="MaskablePPO (com máscara)", cor="tab:green")
+axes[0].axhline(recompensas_aleatorio, color="red", linestyle="--", linewidth=1.5, label=f"Aleatório ({recompensas_aleatorio:.1f})")
+axes[0].set_title("Curva de Treino (Multi-Seed) — Recompensa Acumulada")
+axes[0].set_xlabel("Timesteps")
+axes[0].set_ylabel("Recompensa Média (± DP)")
+axes[0].legend()
+axes[0].grid(True, alpha=0.3)
+
+plotar_curva_com_faixa(axes[1], x_ppo, turnos_media_ppo, turnos_std_ppo, label="PPO (sem máscara)", cor="tab:orange")
+plotar_curva_com_faixa(axes[1], x_mppo, turnos_media_mppo, turnos_std_mppo, label="MaskablePPO (com máscara)", cor="tab:green")
+axes[1].axhline(turnos_aleatorio, color="red", linestyle="--", linewidth=1.5, label=f"Aleatório ({turnos_aleatorio:.1f})")
+axes[1].set_title("Curva de Treino (Multi-Seed) — Duração da Sessão (Turnos)")
+axes[1].set_xlabel("Timesteps")
+axes[1].set_ylabel("Turnos por Episódio (± DP)")
+axes[1].legend()
+axes[1].grid(True, alpha=0.3)
+
 plt.tight_layout()
 plt.savefig("graficos/etapa1/grafico_treino_1_5.png", dpi=150)
-print("\nGráfico salvo em 'graficos/etapa1/grafico_treino_1_5.png'!")
 
-# Gráfico 2: Comparação dos 100 Episódios de Avaliação (PPO vs MaskablePPO vs Aleatório)
-agentes = ["PPO\n(estocástico)", "MaskablePPO\n(estocástico)", "MaskablePPO\n(determinístico)"]
-medias_recompensas = [np.mean(recompensas_ppo), np.mean(recompensas_mppo_estoc), np.mean(recompensas_mppo_det)]
-medias_turnos = [np.mean(turnos_ppo), np.mean(turnos_mppo_estoc), np.mean(turnos_mppo_det)]
-cores = ["tab:orange", "tab:blue", "tab:green"]
+# 3. Gráfico 2: Barras de Avaliação com barras de erro
+agentes = ["Aleatório", "PPO (estoc.)", "MaskablePPO\n(estoc.)", "MaskablePPO\n(determ.)"]
+cores = ["tab:gray", "tab:orange", "tab:blue", "tab:green"]
 
 fig2, axes2 = plt.subplots(1, 2, figsize=(13, 5))
-
-b1 = axes2[0].bar(agentes, medias_recompensas, color=cores, width=0.5)
-axes2[0].axhline(
-    np.mean(recompensas_aleatorio),
-    color="red",
-    linestyle="--",
-    linewidth=1.5,
-    label=f"Aleatório ({np.mean(recompensas_aleatorio):.1f})",
+b1 = axes2[0].bar(
+    agentes,
+    [recompensas_aleatorio, recompensas_ppo, recompensas_mppo_estoc, recompensas_mppo_det],
+    yerr=[recompensas_aleatorio_std, recompensas_ppo_std, recompensas_mppo_estoc_std, recompensas_mppo_det_std],
+    capsize=5,
+    color=cores,
+    width=0.5,
 )
-axes2[0].set_title("Avaliação (100 Episódios) — Recompensa Acumulada Média")
-axes2[0].set_ylabel("Recompensa Média")
-axes2[0].bar_label(b1, fmt="%.1f", padding=3, fontsize=9)
-axes2[0].legend()
+axes2[0].set_title("Avaliação Multi-Seed (Etapa 1.5) — Recompensa Média")
+axes2[0].set_ylabel("Recompensa Acumulada")
+axes2[0].bar_label(b1, fmt="%.1f", padding=4)
+axes2[0].margins(y=0.15)
+axes2[0].set_ylim(bottom=0)
 axes2[0].grid(axis="y", alpha=0.3)
 
-b2 = axes2[1].bar(agentes, medias_turnos, color=cores, width=0.5)
-axes2[1].axhline(
-    np.mean(turnos_aleatorio),
-    color="red",
-    linestyle="--",
-    linewidth=1.5,
-    label=f"Aleatório ({np.mean(turnos_aleatorio):.1f})",
+b2 = axes2[1].bar(
+    agentes,
+    [turnos_aleatorio, turnos_ppo, turnos_mppo_estoc, turnos_mppo_det],
+    yerr=[turnos_aleatorio_std, turnos_ppo_std, turnos_mppo_estoc_std, turnos_mppo_det_std],
+    capsize=5,
+    color=cores,
+    width=0.5,
 )
-axes2[1].set_title("Avaliação (100 Episódios) — Duração Média da Sessão")
+axes2[1].set_title("Avaliação Multi-Seed (Etapa 1.5) — Duração Média da Sessão")
 axes2[1].set_ylabel("Turnos Médios")
-axes2[1].bar_label(b2, fmt="%.1f", padding=3, fontsize=9)
-axes2[1].legend()
+axes2[1].bar_label(b2, fmt="%.1f", padding=4)
+axes2[1].margins(y=0.15)
+axes2[1].set_ylim(bottom=0)
 axes2[1].grid(axis="y", alpha=0.3)
 
 plt.tight_layout()
 plt.savefig("graficos/etapa1/grafico_avaliacao_1_5.png", dpi=150)
-print("Gráfico salvo em 'graficos/etapa1/grafico_avaliacao_1_5.png'!")
+print("Gráficos salvos em 'graficos/etapa1/'!")
